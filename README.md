@@ -8,7 +8,7 @@
 A production-focused Retrieval-Augmented Generation (RAG) system for PDF ingestion and grounded Q&A.
 
 This repository includes:
-- A root application optimized for fast iteration with Streamlit, FastAPI, and Inngest workflow orchestration.
+- A root application optimized for fast iteration with Streamlit, FastAPI, and Ingest workflow orchestration.
 - A packaged implementation under rag-engine with modular API, core services, and tests.
 
 ## Why This Project
