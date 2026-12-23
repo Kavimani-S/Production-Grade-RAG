@@ -7,9 +7,7 @@
 
 A production-focused Retrieval-Augmented Generation (RAG) system for PDF ingestion and grounded Q&A.
 
-This repository includes:
-- A root application optimized for fast iteration with Streamlit, FastAPI, and Ingest workflow orchestration.
-- A packaged implementation under rag-engine with modular API, core services, and tests.
+**Canonical implementation:** the packaged service under [`rag-engine/`](rag-engine/) (modular API, core services, tests, Docker) is the production-shaped codebase. The root application (`main.py` + `streamlit_app.py`) is the fast-iteration demo UI and local-fallback playground built on the same ideas. Start with `rag-engine/` if you are evaluating the engineering; start with the root Streamlit app if you just want to try ingestion and Q&A locally.
 
 ## Why This Project
 
@@ -21,10 +19,20 @@ The goal is practical document intelligence, not notebook demos:
 
 ## High-Level Architecture
 
-```text
-PDF Upload -> Chunking -> Embeddings -> Qdrant -> Top-K Retrieval -> LLM Answer
-               |                               |
-               +--------- Inngest Step Functions ----------+
+```mermaid
+flowchart LR
+    PDF[PDF upload] --> LOAD[Loader + chunker<br/>LlamaIndex SentenceSplitter]
+    LOAD --> EMB[Embeddings<br/>provider router: OpenAI / Gemini / Ollama / local]
+    EMB --> QD[(Qdrant<br/>server or embedded fallback)]
+    Q[User question] --> RET[Top-K retrieval + keyword re-ranking]
+    QD --> RET
+    RET --> CTX[Grounded context prompt]
+    CTX --> LLM[LLM<br/>provider router: OpenAI / Claude / Gemini / Ollama / local]
+    LLM --> ANS[Source-aware answer]
+    ING[Inngest step functions] -. durable ingest / query workflows .-> LOAD
+    ING -.-> RET
+    UI[Streamlit UI] --> Q
+    UI --> PDF
 ```
 
 Core design patterns:
@@ -52,25 +60,27 @@ Core design patterns:
     └── pyproject.toml
 ```
 
-## Quick Start (Windows PowerShell)
+## Quick Start (macOS / Linux / Windows)
 
 ### 1. Create and activate virtual environment
 
-```powershell
+```bash
 python -m venv .venv
-(Set-ExecutionPolicy -Scope Process -ExecutionPolicy RemoteSigned) ; (& .\.venv\Scripts\Activate.ps1)
+source .venv/bin/activate        # macOS / Linux
+# .venv\Scripts\Activate.ps1     # Windows PowerShell
+cp .env.example .env             # then fill in only the providers you use
 ```
 
 ### 2. Install dependencies
 
-```powershell
+```bash
 python -m pip install --upgrade pip
 python -m pip install -e .
 ```
 
 ### 3. Run Streamlit UI (local mode)
 
-```powershell
+```bash
 python -m streamlit run streamlit_app.py
 ```
 
@@ -106,9 +116,28 @@ Expected endpoints:
 - FastAPI Inngest endpoint: http://127.0.0.1:8000/api/inngest
 - Inngest Dev Server: http://127.0.0.1:8288
 
+## API (root FastAPI app)
+
+| Method | Path | Purpose |
+|---|---|---|
+| POST | `/api/local-ingest` | Ingest a local PDF: load, chunk, embed, upsert into Qdrant with deterministic IDs |
+| POST | `/api/local-query-context` | Retrieve grounded context chunks for a question (no generation) |
+| POST | `/api/local-query-ai` | Retrieve context and generate a source-aware answer with the configured LLM provider |
+| POST | `/api/inngest` | Inngest function endpoint (durable workflow mode; served by the FastAPI app) |
+
+The packaged `rag-engine/` service additionally exposes `GET /health`.
+
+## Limitations
+
+- No published retrieval/answer-quality evaluation yet — treat quality claims as architectural, not measured. A golden-question evaluation set is the next planned addition.
+- Root app and `rag-engine/` overlap; `rag-engine/` is canonical (see above), the root app is a demo/local-fallback surface.
+- Local hash-embedding fallback keeps the system running without provider keys, with correspondingly weaker retrieval quality.
+- Changing embedding provider/model changes vector dimensions (`EMBED_DIM`); existing Qdrant collections must be recreated to match.
+- Uploaded-document handling assumes trusted sources and a controlled environment; there is no multi-tenant isolation or auth layer.
+
 ## Configuration
 
-The root app reads configuration from .env.
+The root app reads configuration from `.env` — copy [`.env.example`](.env.example) to `.env` and fill in only the providers you use. Keys are never committed.
 
 Important variables:
 - LLM_PROVIDER: openai | gemini | claude | ollama | local
@@ -129,7 +158,7 @@ Note: Keep secrets such as API keys in .env and never commit them.
 
 If you want the package-based API/UI implementation:
 
-```powershell
+```bash
 cd rag-engine
 python -m pip install -e .[dev]
 python -m uvicorn rag_engine.api.app:app --reload --port 8000
@@ -137,7 +166,7 @@ python -m uvicorn rag_engine.api.app:app --reload --port 8000
 
 Optional commands (from rag-engine):
 
-```powershell
+```bash
 pytest
 ruff check src tests
 ```
@@ -146,7 +175,7 @@ ruff check src tests
 
 From rag-engine directory:
 
-```powershell
+```bash
 docker compose -f docker/docker-compose.yml up --build
 ```
 
@@ -182,5 +211,9 @@ This launches Qdrant and the packaged API service.
 
 ## License
 
-Add your preferred license file (MIT, Apache-2.0, etc.) at repository root.
+MIT — see [LICENSE](LICENSE).
+
+## Acknowledgements
+
+Built with [LlamaIndex](https://www.llamaindex.ai/), [Qdrant](https://qdrant.tech/), [FastAPI](https://fastapi.tiangolo.com/), [Streamlit](https://streamlit.io/) and [Inngest](https://www.inngest.com/).
 
